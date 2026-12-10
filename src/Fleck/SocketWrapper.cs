@@ -183,17 +183,18 @@ namespace Fleck
             return task;
         }
 
+        // NetworkStream doesn't own the socket, and disposing it makes EndRead/EndWrite skip observing aborted socket operations (unobserved on .NET)
         public void Dispose()
         {
             _tokenSource.Cancel();
-            if (Stream != null) Stream.Dispose();
+            if (Stream != null && !(Stream is NetworkStream)) Stream.Dispose();
             if (_socket != null) _socket.Dispose();
         }
 
         public void Close()
         {
             _tokenSource.Cancel();
-            if (Stream != null) Stream.Close();
+            if (Stream != null && !(Stream is NetworkStream)) Stream.Close();
             if (_socket != null) _socket.Close();
         }
 
