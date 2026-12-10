@@ -154,7 +154,28 @@ namespace Fleck
 
         public Task<ISocket> Accept(Action<ISocket> callback, Action<Exception> error)
         {
-            Func<IAsyncResult, ISocket> end = r => _tokenSource.Token.IsCancellationRequested ? null : new SocketWrapper(_socket.EndAccept(r));
+            // always call EndAccept, even when cancelled, or .NET reports the aborted accept as an unobserved task exception
+            Func<IAsyncResult, ISocket> end = r =>
+            {
+                Socket accepted;
+                try
+                {
+                    accepted = _socket.EndAccept(r);
+                }
+                catch (Exception) when (_tokenSource.Token.IsCancellationRequested)
+                {
+                    return null;
+                }
+
+                if (_tokenSource.Token.IsCancellationRequested)
+                {
+                    // a connection that arrived as the listener closed
+                    accepted.Dispose();
+                    return null;
+                }
+
+                return new SocketWrapper(accepted);
+            };
             var task = _taskFactory.FromAsync(_socket.BeginAccept, end, null);
             task.ContinueWith(t => callback(t.Result), TaskContinuationOptions.OnlyOnRanToCompletion)
                 .ContinueWith(t => error(t.Exception), TaskContinuationOptions.OnlyOnFaulted);
@@ -162,17 +183,18 @@ namespace Fleck
             return task;
         }
 
+        // NetworkStream doesn't own the socket, and disposing it makes EndRead/EndWrite skip observing aborted socket operations (unobserved on .NET)
         public void Dispose()
         {
             _tokenSource.Cancel();
-            if (Stream != null) Stream.Dispose();
+            if (Stream != null && !(Stream is NetworkStream)) Stream.Dispose();
             if (_socket != null) _socket.Dispose();
         }
 
         public void Close()
         {
             _tokenSource.Cancel();
-            if (Stream != null) Stream.Close();
+            if (Stream != null && !(Stream is NetworkStream)) Stream.Close();
             if (_socket != null) _socket.Close();
         }
 

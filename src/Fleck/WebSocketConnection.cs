@@ -387,6 +387,13 @@ namespace Fleck
                     return;
                 }
 
+                // closing the socket aborts the read that was waiting on it
+                if (Volatile.Read(ref _socketClosed) != 0)
+                {
+                    FleckLog.Debug("Read aborted by close", e);
+                    return;
+                }
+
                 RaiseError(e);
 
                 if (e is WebSocketException)
@@ -535,6 +542,13 @@ namespace Fleck
                 if (e is ObjectDisposedException)
                 {
                     FleckLog.Warn("Swallowing ObjectDisposedException", e);
+                    return;
+                }
+
+                // closing the socket aborts a write still in flight
+                if (Volatile.Read(ref _socketClosed) != 0)
+                {
+                    FleckLog.Debug("Send aborted by close", e);
                     return;
                 }
 
